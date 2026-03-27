@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IT ServiceDesk QuickLog Pro</title>
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+    <style>
+        :root {
+            --bg-dark: #111827; --card-bg: #1f2937; --primary: #3b82f6; --text-gray: #9ca3af;
+        }
+        body { font-family: 'Inter', sans-serif; background-color: var(--bg-dark); color: white; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+        .container { width: 650px; background: var(--card-bg); padding: 30px; border-radius: 12px; border: 1px solid #374151; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+        h2 { color: var(--primary); text-align: center; margin-top: 0; letter-spacing: 1px; border-bottom: 1px solid #374151; padding-bottom: 15px; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 15px; }
+        .full-row { grid-column: span 2; }
+        label { display: block; font-size: 12px; color: var(--text-gray); margin-bottom: 5px; text-transform: uppercase; font-weight: bold; }
+        input, select { width: 100%; padding: 12px; background: #111827; border: 1px solid #374151; border-radius: 6px; color: white; box-sizing: border-box; }
+        input:focus { border-color: var(--primary); outline: none; }
+        /* Style Select2 cho Dark Mode */
+        .select2-container--default .select2-selection--single { background-color: #111827; border: 1px solid #374151; height: 45px; border-radius: 6px; }
+        .select2-container--default .select2-selection--single .select2-selection__rendered { color: white; line-height: 45px; }
+        .select2-dropdown { background-color: #1f2937; border: 1px solid var(--primary); color: white; }
+        .select2-search__field { background-color: #111827 !important; color: white !important; }
+        .btn-submit { width: 100%; background: var(--primary); color: white; border: none; padding: 15px; border-radius: 6px; font-weight: bold; cursor: pointer; transition: 0.2s; font-size: 15px; margin-top: 10px; }
+        .btn-submit:hover { background: #2563eb; transform: translateY(-2px); }
+        #status { margin-top: 15px; text-align: center; font-family: monospace; font-size: 13px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🚀 QUICK TICKET SYSTEM</h2>
+
+    <div class="form-row">
+        <div class="field-box">
+            <label>* Người yêu cầu (Requester)</label>
+            <select id="user-search" class="js-ajax-user"></select>
+        </div>
+        <div class="field-box">
+            <label>Kỹ thuật viên (Technician)</label>
+            <select id="tech-search" class="js-ajax-tech"></select>
+        </div>
+    </div>
+
+    <div class="form-row">
+        <div class="field-box">
+            <label>* Danh mục (Category)</label>
+            <select id="cat-input">
+                <option value="">-- Chọn --</option>
+                <option value="Hardware">Hardware</option>
+                <option value="Software">Software</option>
+                <option value="Network">Network</option>
+            </select>
+        </div>
+        <div class="field-box">
+            <label>* Danh mục con (Subcategory)</label>
+            <select id="sub-input">
+                <option value="">-- Chờ chọn Category --</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="form-row full-row">
+        <div class="field-box">
+            <label>* Mô tả lỗi nhanh (Short Note)</label>
+            <input type="text" id="note-input" placeholder="Ví dụ: Kẹt giấy, Hỏng phím, Lỗi mail...">
+        </div>
+    </div>
+
+    <button class="btn-submit" onclick="createTicket()">CREATE TICKET (POST API)</button>
+    <div id="status">READY_TO_LOG...</div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+
+<script>
+    // ==========================================
+    // CẤU HÌNH API SERVICEDESK PLUS TẠI ĐÂY
+    // ==========================================
+    const SD_URL = "https://servicedesk.maisonrmi.com"; // VD: https://helpdesk.company.com
+    const API_KEY = "8F755E84-A4F3-484E-B067-F996A2FAD66D";   // Dán AuthToken của bạn vào đây
+    const MY_NAME = "Tùng (IT)";                 // Tên mặc định của bạn
+    const MY_ID = "123";                         // ID mặc định của bạn trong hệ thống
+
+    // Dữ liệu mẫu Subcategory (Cái này có thể lấy qua API nếu cần)
+    const subData = {
+        "Hardware": ["Printer", "Laptop", "Mouse", "Keyboard", "Monitor"],
+        "Software": ["Office", "SAP", "Windows", "Email", "Browser"],
+        "Network": ["Wifi", "VPN", "Internet", "Switch/Port"]
+    };
+
+    $(document).ready(function() {
+        // Logic chọn Subcategory theo Category
+        $('#cat-input').change(function() {
+            const cat = $(this).val();
+            const sub = $('#sub-input');
+            sub.empty().append('<option value="">-- Chọn Sub --</option>');
+            if(subData[cat]) subData[cat].forEach(s => sub.append(`<option value="${s}">${s}</option>`));
+        });
+
+        // Search User Live (Gọi API Search của ServiceDesk)
+        $('.js-ajax-user').select2({
+            ajax: {
+                url: `${SD_URL}/api/v3/requesters`,
+                headers: { "authtoken": API_KEY },
+                dataType: 'json', delay: 250,
+                data: params => ({ search_text: params.term }),
+                processResults: data => ({ results: data.requesters.map(u => ({id: u.id, text: u.name})) })
+            }
+        });
+
+        // Search Tech Live
+        $('.js-ajax-tech').select2({
+            ajax: {
+                url: `${SD_URL}/api/v3/technicians`,
+                headers: { "authtoken": API_KEY },
+                dataType: 'json', delay: 250,
+                data: params => ({ search_text: params.term }),
+                processResults: data => ({ results: data.technicians.map(t => ({id: t.id, text: t.name})) })
+            }
+        });
+
+        // Gán Tech mặc định là bạn
+        var defaultTech = new Option(MY_NAME, MY_ID, true, true);
+        $('.js-ajax-tech').append(defaultTech).trigger('change');
+    });
+
+    async function createTicket() {
+        const userId = $('#user-search').val();
+        const userName = $('#user-search').text().trim();
+        const category = $('#cat-input').val();
+        const subcategory = $('#sub-input').val();
+        const note = $('#note-input').val();
+        const techId = $('#tech-search').val();
+        const techName = $('#tech-search').text().trim();
+        const timeNow = new Date().toLocaleString('vi-VN');
+
+        if(!userId || !category || !note) { alert("Vui lòng điền đủ các ô có dấu *!"); return; }
+
+        // LOGIC TỰ ĐỘNG KẾT NỐI & GHÉP CHỮ THEO YÊU CẦU
+        const finalSubject = `${category} - ${subcategory} - ${note} - ${userName}`;
+        const finalDescription = `- Thời gian tạo ticket: ${timeNow}\n- Tên User: ${userName}\n- Category: ${category}\n- Subcategory: ${subcategory}\n- Mô tả: ${note}\n- Người nhận request: ${techName}`;
+
+        document.getElementById('status').innerText = "⏳ SENDING_API_REQUEST...";
+
+        try {
+            const response = await fetch(`${SD_URL}/api/v3/requests`, {
+                method: 'POST',
+                headers: { 'authtoken': API_KEY, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    "request": {
+                        "subject": finalSubject,
+                        "description": finalDescription,
+                        "requester": { "id": userId },
+                        "category": { "name": category },
+                        "subcategory": { "name": subcategory },
+                        "technician": { "id": techId },
+                        "status": { "name": "Closed" } // Đóng luôn ticket
+                    }
+                })
+            });
+
+            const result = await response.json();
+            if (response.ok) {
+                document.getElementById('status').innerHTML = `<span style="color:#2ecc71">✅ SUCCESS: Ticket #${result.request.id} Created!</span>`;
+                $('#note-input').val(''); // Xóa mô tả lỗi để nhập ca tiếp theo
+            } else {
+                alert("Lỗi: " + result.response_status.messages[0].message);
+            }
+        } catch (error) {
+            document.getElementById('status').innerHTML = `<span style="color:#e74c3c">❌ ERROR: Connection Failed!</span>`;
+            console.error(error);
+        }
+    }
+</script>
+
+</body>
+</html>
